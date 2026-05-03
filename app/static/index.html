@@ -1,0 +1,731 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>DocSense — Document Classifier</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=Sora:wght@300;400;500;600&display=swap" rel="stylesheet" />
+<style>
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  :root {
+    --bg: #0e0e11;
+    --surface: #16161a;
+    --surface2: #1e1e24;
+    --border: rgba(255,255,255,0.07);
+    --border2: rgba(255,255,255,0.13);
+    --text: #f0eff4;
+    --text-muted: #888898;
+    --text-dim: #555566;
+    --accent: #7c6cfc;
+    --accent2: #a78bfa;
+    --green: #34d399;
+    --amber: #fbbf24;
+    --red: #f87171;
+    --font-sans: 'Sora', sans-serif;
+    --font-mono: 'DM Mono', monospace;
+    --radius: 12px;
+    --radius-lg: 20px;
+  }
+
+  html, body { height: 100%; background: var(--bg); color: var(--text); font-family: var(--font-sans); }
+
+  body {
+    display: grid;
+    grid-template-columns: 1fr;
+    grid-template-rows: auto 1fr auto;
+    min-height: 100vh;
+  }
+
+  /* Header */
+  header {
+    border-bottom: 1px solid var(--border);
+    padding: 1.25rem 2rem;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    background: var(--surface);
+  }
+
+  .logo-mark {
+    width: 32px; height: 32px;
+    background: var(--accent);
+    border-radius: 8px;
+    display: flex; align-items: center; justify-content: center;
+    font-family: var(--font-mono);
+    font-size: 14px;
+    font-weight: 500;
+    color: #fff;
+    flex-shrink: 0;
+  }
+
+  header h1 {
+    font-size: 16px;
+    font-weight: 600;
+    letter-spacing: -0.02em;
+  }
+
+  header span {
+    font-size: 12px;
+    color: var(--text-muted);
+    font-family: var(--font-mono);
+    margin-left: auto;
+    background: var(--surface2);
+    border: 1px solid var(--border2);
+    padding: 3px 10px;
+    border-radius: 100px;
+  }
+
+  /* Main layout */
+  main {
+    display: grid;
+    grid-template-columns: 1fr 420px;
+    gap: 0;
+    height: 100%;
+    overflow: hidden;
+  }
+
+  @media (max-width: 800px) {
+    main { grid-template-columns: 1fr; grid-template-rows: auto 1fr; overflow: auto; }
+  }
+
+  /* Left panel */
+  .panel-left {
+    padding: 2rem;
+    display: flex;
+    flex-direction: column;
+    gap: 1.25rem;
+    border-right: 1px solid var(--border);
+    overflow-y: auto;
+  }
+
+  .panel-label {
+    font-size: 11px;
+    font-weight: 500;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: var(--text-dim);
+  }
+
+  /* Tabs */
+  .tabs {
+    display: flex;
+    gap: 4px;
+    background: var(--surface2);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 4px;
+  }
+
+  .tab {
+    flex: 1;
+    padding: 7px 12px;
+    background: transparent;
+    border: none;
+    border-radius: 8px;
+    color: var(--text-muted);
+    font-family: var(--font-sans);
+    font-size: 13px;
+    cursor: pointer;
+    transition: all 0.15s;
+  }
+
+  .tab.active {
+    background: var(--surface);
+    color: var(--text);
+    border: 1px solid var(--border2);
+  }
+
+  /* Textarea */
+  textarea {
+    width: 100%;
+    min-height: 260px;
+    background: var(--surface2);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    color: var(--text);
+    font-family: var(--font-mono);
+    font-size: 13px;
+    line-height: 1.7;
+    padding: 1rem;
+    resize: vertical;
+    outline: none;
+    transition: border-color 0.2s;
+  }
+
+  textarea:focus { border-color: var(--accent); }
+  textarea::placeholder { color: var(--text-dim); }
+
+  /* Drop zone */
+  .dropzone {
+    min-height: 200px;
+    border: 1.5px dashed var(--border2);
+    border-radius: var(--radius-lg);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 12px;
+    cursor: pointer;
+    transition: all 0.2s;
+    background: var(--surface2);
+    text-align: center;
+    padding: 2rem;
+  }
+
+  .dropzone:hover, .dropzone.drag { border-color: var(--accent); background: rgba(124,108,252,0.06); }
+
+  .dropzone-icon {
+    width: 48px; height: 48px;
+    border: 1px solid var(--border2);
+    border-radius: 12px;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 22px;
+  }
+
+  .dropzone p { font-size: 14px; color: var(--text-muted); }
+  .dropzone small { font-size: 12px; color: var(--text-dim); font-family: var(--font-mono); }
+
+  input[type="file"] { display: none; }
+
+  /* Sample buttons */
+  .samples {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  .sample-btn {
+    padding: 6px 12px;
+    background: var(--surface2);
+    border: 1px solid var(--border);
+    border-radius: 100px;
+    color: var(--text-muted);
+    font-size: 12px;
+    font-family: var(--font-sans);
+    cursor: pointer;
+    transition: all 0.15s;
+  }
+
+  .sample-btn:hover {
+    border-color: var(--border2);
+    color: var(--text);
+  }
+
+  /* Classify button */
+  .btn-classify {
+    width: 100%;
+    padding: 13px;
+    background: var(--accent);
+    border: none;
+    border-radius: var(--radius);
+    color: #fff;
+    font-family: var(--font-sans);
+    font-size: 14px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: all 0.2s;
+    letter-spacing: 0.01em;
+    position: relative;
+    overflow: hidden;
+  }
+
+  .btn-classify:hover { background: var(--accent2); transform: translateY(-1px); }
+  .btn-classify:active { transform: translateY(0); }
+  .btn-classify:disabled { opacity: 0.5; cursor: not-allowed; transform: none; }
+
+  .btn-classify.loading::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(90deg, transparent, rgba(255,255,255,0.15), transparent);
+    animation: shimmer 1s infinite;
+  }
+
+  @keyframes shimmer {
+    0% { transform: translateX(-100%); }
+    100% { transform: translateX(100%); }
+  }
+
+  /* Right panel */
+  .panel-right {
+    padding: 2rem;
+    display: flex;
+    flex-direction: column;
+    gap: 1.5rem;
+    overflow-y: auto;
+    background: var(--surface);
+  }
+
+  /* Empty state */
+  .empty-state {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 12px;
+    text-align: center;
+    opacity: 0.5;
+  }
+
+  .empty-icon {
+    font-size: 36px;
+    opacity: 0.4;
+  }
+
+  .empty-state p { font-size: 13px; color: var(--text-muted); max-width: 200px; line-height: 1.6; }
+
+  /* Result card */
+  .result-card {
+    background: var(--surface2);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-lg);
+    padding: 1.5rem;
+    animation: fadeSlide 0.3s ease;
+  }
+
+  @keyframes fadeSlide {
+    from { opacity: 0; transform: translateY(8px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
+
+  .result-top {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 12px;
+    margin-bottom: 1.25rem;
+  }
+
+  .result-label {
+    font-size: 24px;
+    font-weight: 600;
+    letter-spacing: -0.03em;
+  }
+
+  .result-badge {
+    font-size: 11px;
+    font-family: var(--font-mono);
+    padding: 4px 10px;
+    border-radius: 100px;
+    border: 1px solid;
+    white-space: nowrap;
+    flex-shrink: 0;
+  }
+
+  .badge-high { color: var(--green); border-color: rgba(52,211,153,0.3); background: rgba(52,211,153,0.08); }
+  .badge-medium { color: var(--amber); border-color: rgba(251,191,36,0.3); background: rgba(251,191,36,0.08); }
+  .badge-low { color: var(--red); border-color: rgba(248,113,113,0.3); background: rgba(248,113,113,0.08); }
+
+  .conf-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin-bottom: 0.5rem;
+  }
+
+  .conf-label { font-size: 12px; color: var(--text-muted); font-family: var(--font-mono); }
+  .conf-value { font-size: 12px; font-family: var(--font-mono); margin-left: auto; }
+
+  .conf-bar-bg {
+    height: 4px;
+    background: rgba(255,255,255,0.06);
+    border-radius: 2px;
+    overflow: hidden;
+    flex: 1;
+  }
+
+  .conf-bar-fill {
+    height: 100%;
+    border-radius: 2px;
+    transition: width 0.6s cubic-bezier(0.4,0,0.2,1);
+  }
+
+  /* Score breakdown */
+  .breakdown-title {
+    font-size: 11px;
+    font-weight: 500;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--text-dim);
+    margin-bottom: 0.75rem;
+    margin-top: 1.25rem;
+  }
+
+  .score-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin-bottom: 10px;
+  }
+
+  .score-cat {
+    font-size: 12px;
+    width: 130px;
+    flex-shrink: 0;
+    color: var(--text-muted);
+    font-family: var(--font-mono);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .score-cat.top { color: var(--text); font-weight: 500; }
+
+  .score-pct {
+    font-size: 11px;
+    font-family: var(--font-mono);
+    color: var(--text-dim);
+    width: 38px;
+    text-align: right;
+    flex-shrink: 0;
+  }
+
+  /* Meta info */
+  .meta-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+  }
+
+  .meta-card {
+    background: rgba(255,255,255,0.03);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 10px 12px;
+  }
+
+  .meta-card small { font-size: 10px; color: var(--text-dim); font-family: var(--font-mono); text-transform: uppercase; letter-spacing: 0.06em; display: block; margin-bottom: 4px; }
+  .meta-card strong { font-size: 15px; font-weight: 500; font-family: var(--font-mono); }
+
+  /* History */
+  .history-title {
+    font-size: 11px;
+    font-weight: 500;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--text-dim);
+  }
+
+  .history-list { display: flex; flex-direction: column; gap: 6px; }
+
+  .history-item {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    background: var(--surface2);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 10px 12px;
+    cursor: pointer;
+    transition: border-color 0.15s;
+    font-size: 12px;
+  }
+
+  .history-item:hover { border-color: var(--border2); }
+
+  .history-dot { width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0; }
+  .history-label { font-weight: 500; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .history-snippet { font-family: var(--font-mono); font-size: 11px; color: var(--text-dim); flex: 2; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .history-conf { font-family: var(--font-mono); font-size: 11px; color: var(--text-muted); flex-shrink: 0; }
+
+  /* Divider */
+  hr { border: none; border-top: 1px solid var(--border); }
+
+  /* Footer */
+  footer {
+    border-top: 1px solid var(--border);
+    padding: 0.75rem 2rem;
+    font-size: 11px;
+    color: var(--text-dim);
+    font-family: var(--font-mono);
+    display: flex;
+    gap: 16px;
+    background: var(--surface);
+  }
+
+  .error-box {
+    background: rgba(248,113,113,0.08);
+    border: 1px solid rgba(248,113,113,0.3);
+    color: var(--red);
+    border-radius: var(--radius);
+    padding: 12px 14px;
+    font-size: 13px;
+    animation: fadeSlide 0.2s ease;
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="logo-mark">DS</div>
+  <h1>DocSense</h1>
+  <span>NLP Document Classifier v1.0</span>
+</header>
+
+<main>
+  <!-- Left: input -->
+  <div class="panel-left">
+    <div class="panel-label">Input</div>
+
+    <div class="tabs">
+      <button class="tab active" onclick="switchTab('text')">Paste text</button>
+      <button class="tab" onclick="switchTab('file')">Upload file</button>
+    </div>
+
+    <!-- Text tab -->
+    <div id="tab-text">
+      <textarea id="text-input" placeholder="Paste document text here — invoice, contract, email, report…" rows="12"></textarea>
+      <div style="font-size: 11px; color: var(--text-dim); font-family: var(--font-mono); margin-top: 6px;" id="char-count">0 characters</div>
+    </div>
+
+    <!-- File tab -->
+    <div id="tab-file" style="display:none;">
+      <div class="dropzone" id="dropzone" onclick="document.getElementById('file-input').click()">
+        <div class="dropzone-icon">📄</div>
+        <p>Drop a file here or click to browse</p>
+        <small>Supports .txt · .md · .csv</small>
+      </div>
+      <input type="file" id="file-input" accept=".txt,.md,.csv" onchange="onFileSelect(event)" />
+      <div id="file-name" style="font-size:12px;color:var(--text-muted);font-family:var(--font-mono);margin-top:8px;"></div>
+    </div>
+
+    <!-- Samples -->
+    <div>
+      <div class="panel-label" style="margin-bottom: 10px;">Try a sample</div>
+      <div class="samples" id="samples"></div>
+    </div>
+
+    <div id="error-box" style="display:none;"></div>
+
+    <button class="btn-classify" id="classify-btn" onclick="classify()">
+      Classify document →
+    </button>
+  </div>
+
+  <!-- Right: results -->
+  <div class="panel-right">
+    <div class="panel-label">Result</div>
+
+    <div class="empty-state" id="empty-state">
+      <div class="empty-icon">🔍</div>
+      <p>Paste or upload a document and hit Classify</p>
+    </div>
+
+    <div id="result-area" style="display:none;"></div>
+
+    <div id="history-area" style="display:none;">
+      <hr />
+      <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:0.75rem;">
+        <div class="history-title">History</div>
+        <button onclick="clearHistory()" style="font-size:11px;color:var(--text-dim);background:none;border:none;cursor:pointer;font-family:var(--font-mono);">clear</button>
+      </div>
+      <div class="history-list" id="history-list"></div>
+    </div>
+  </div>
+</main>
+
+<footer>
+  <span>model: TF-IDF + LogisticRegression</span>
+  <span>categories: 6</span>
+  <span id="latency-footer"></span>
+</footer>
+
+<script>
+const SAMPLES = [
+  { label: "Invoice", text: "Invoice #INV-2024-089 for consulting services rendered in March. Bill to: Acme Corp. Total amount due: 4,500 EUR (incl. VAT 21%). Payment due within 30 days. Please transfer to IBAN BE12 3456 7890 1234." },
+  { label: "Contract", text: "This Service Agreement is entered into between Tech Solutions NV (the Company) and DataCo BVBA (the Client). The Company hereby agrees to provide data engineering services for a term of 12 months, governed by Belgian law. Either party may terminate with 30 days written notice." },
+  { label: "Email", text: "Hi Sarah, hope you are doing well! I wanted to follow up on our call last Tuesday regarding the Q2 deliverables. Could you share the updated timeline when you get a chance? Looking forward to your reply. Best regards, Tom." },
+  { label: "Financial Report", text: "Q3 2024 Results Summary. Revenue grew 14% YoY to 2.4M EUR. EBITDA margin improved to 19.2% from 16.8% prior year. Net profit reached 340K EUR. Cash flow from operations remained strongly positive at 1.1M EUR." },
+  { label: "Legal Doc", text: "Court of First Instance, Brussels. Case 2024/CR/182. The defendant, XYZ Holdings SA, is hereby ordered to cease unauthorized use of the plaintiff's trademark and to pay damages of 75,000 EUR within 60 days of this ruling." },
+  { label: "Tech Manual", text: "Installation Guide v2.1. Step 1: Pull the Docker image: docker pull docsense:latest. Step 2: Run the container: docker run -p 8080:8080 docsense:latest. Step 3: Open http://localhost:8080 in your browser. System requirements: 2 CPU cores, 4GB RAM." },
+];
+
+// Render sample buttons
+const samplesEl = document.getElementById('samples');
+SAMPLES.forEach(s => {
+  const btn = document.createElement('button');
+  btn.className = 'sample-btn';
+  btn.textContent = s.label;
+  btn.onclick = () => {
+    switchTab('text');
+    document.getElementById('text-input').value = s.text;
+    updateCharCount();
+  };
+  samplesEl.appendChild(btn);
+});
+
+// Char counter
+const textInput = document.getElementById('text-input');
+textInput.addEventListener('input', updateCharCount);
+function updateCharCount() {
+  const n = textInput.value.length;
+  document.getElementById('char-count').textContent = `${n.toLocaleString()} characters`;
+}
+
+// Tab switching
+function switchTab(tab) {
+  document.getElementById('tab-text').style.display = tab === 'text' ? '' : 'none';
+  document.getElementById('tab-file').style.display = tab === 'file' ? '' : 'none';
+  document.querySelectorAll('.tab').forEach((el, i) => {
+    el.classList.toggle('active', (tab === 'text' && i === 0) || (tab === 'file' && i === 1));
+  });
+  currentMode = tab;
+}
+let currentMode = 'text';
+let selectedFile = null;
+
+// Drag & drop
+const dropzone = document.getElementById('dropzone');
+dropzone.addEventListener('dragover', e => { e.preventDefault(); dropzone.classList.add('drag'); });
+dropzone.addEventListener('dragleave', () => dropzone.classList.remove('drag'));
+dropzone.addEventListener('drop', e => {
+  e.preventDefault();
+  dropzone.classList.remove('drag');
+  const file = e.dataTransfer.files[0];
+  if (file) setFile(file);
+});
+
+function onFileSelect(e) { if (e.target.files[0]) setFile(e.target.files[0]); }
+function setFile(file) {
+  selectedFile = file;
+  document.getElementById('file-name').textContent = `Selected: ${file.name} (${(file.size/1024).toFixed(1)} KB)`;
+  dropzone.querySelector('p').textContent = file.name;
+}
+
+// Classify
+async function classify() {
+  clearError();
+  const btn = document.getElementById('classify-btn');
+  btn.disabled = true;
+  btn.classList.add('loading');
+  btn.textContent = 'Classifying…';
+
+  try {
+    let result;
+    if (currentMode === 'text') {
+      const text = textInput.value.trim();
+      if (!text) throw new Error('Please paste some document text first.');
+      const res = await fetch('/classify/text', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ text }),
+      });
+      if (!res.ok) { const e = await res.json(); throw new Error(e.detail || 'Classification failed'); }
+      result = await res.json();
+      result._snippet = text.slice(0, 60) + (text.length > 60 ? '…' : '');
+    } else {
+      if (!selectedFile) throw new Error('Please select a file first.');
+      const fd = new FormData();
+      fd.append('file', selectedFile);
+      const res = await fetch('/classify/file', { method: 'POST', body: fd });
+      if (!res.ok) { const e = await res.json(); throw new Error(e.detail || 'Classification failed'); }
+      result = await res.json();
+      result._snippet = result.filename;
+    }
+    renderResult(result);
+    addToHistory(result);
+  } catch (err) {
+    showError(err.message);
+  } finally {
+    btn.disabled = false;
+    btn.classList.remove('loading');
+    btn.textContent = 'Classify document →';
+  }
+}
+
+function renderResult(r) {
+  document.getElementById('empty-state').style.display = 'none';
+  const area = document.getElementById('result-area');
+  area.style.display = '';
+
+  const badgeClass = r.confidence_label === 'High' ? 'badge-high' : r.confidence_label === 'Medium' ? 'badge-medium' : 'badge-low';
+
+  const scoresHtml = r.scores.map((s, i) => `
+    <div class="score-row">
+      <span class="score-cat ${i===0?'top':''}">${s.category}</span>
+      <div class="conf-bar-bg" style="flex:1;">
+        <div class="conf-bar-fill" style="width:${s.score}%;background:${i===0?s.color:'rgba(255,255,255,0.12)'}"></div>
+      </div>
+      <span class="score-pct">${s.score.toFixed(0)}%</span>
+    </div>
+  `).join('');
+
+  area.innerHTML = `
+    <div class="result-card">
+      <div class="result-top">
+        <div class="result-label" style="color:${r.color}">${r.label}</div>
+        <div class="result-badge ${badgeClass}">${r.confidence_label} confidence</div>
+      </div>
+
+      <div class="conf-row">
+        <span class="conf-label">Score</span>
+        <div class="conf-bar-bg" style="flex:1;">
+          <div class="conf-bar-fill" style="width:${r.confidence}%;background:${r.color}"></div>
+        </div>
+        <span class="conf-value">${r.confidence.toFixed(1)}%</span>
+      </div>
+
+      <div class="breakdown-title">All categories</div>
+      ${scoresHtml}
+
+      <div class="breakdown-title" style="margin-top:1.5rem;">Document info</div>
+      <div class="meta-grid">
+        <div class="meta-card"><small>Words</small><strong>${r.word_count.toLocaleString()}</strong></div>
+        <div class="meta-card"><small>Characters</small><strong>${r.char_count.toLocaleString()}</strong></div>
+        <div class="meta-card"><small>Latency</small><strong>${r.latency_ms} ms</strong></div>
+        <div class="meta-card"><small>Confidence</small><strong>${r.confidence_label}</strong></div>
+      </div>
+    </div>
+  `;
+
+  if (r.latency_ms) {
+    document.getElementById('latency-footer').textContent = `last inference: ${r.latency_ms}ms`;
+  }
+}
+
+// History
+let history = [];
+function addToHistory(r) {
+  history.unshift(r);
+  if (history.length > 5) history.pop();
+  renderHistory();
+}
+
+function renderHistory() {
+  if (history.length === 0) {
+    document.getElementById('history-area').style.display = 'none';
+    return;
+  }
+  document.getElementById('history-area').style.display = '';
+  const list = document.getElementById('history-list');
+  list.innerHTML = history.slice(0, 5).map((r, i) => `
+    <div class="history-item" onclick="renderResult(history[${i}])">
+      <div class="history-dot" style="background:${r.color}"></div>
+      <span class="history-label">${r.label}</span>
+      <span class="history-snippet">${r._snippet || ''}</span>
+      <span class="history-conf">${r.confidence.toFixed(0)}%</span>
+    </div>
+  `).join('');
+}
+
+function clearHistory() {
+  history = [];
+  renderHistory();
+}
+
+function showError(msg) {
+  const box = document.getElementById('error-box');
+  box.style.display = '';
+  box.className = 'error-box';
+  box.innerHTML = `⚠ ${msg}`;
+}
+
+function clearError() {
+  document.getElementById('error-box').style.display = 'none';
+}
+</script>
+</body>
+</html>
